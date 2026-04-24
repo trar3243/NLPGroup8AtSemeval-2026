@@ -32,13 +32,13 @@ def plot_confusion(confusion, title, axes):
 
 
 def evaluate_arousal_mae(
-    modelA: torch.nn.Module, 
-    modelB: torch.nn.Module, 
-    modelD: torch.nn.Module, 
-    modelG: torch.nn.Module, 
-    modelH: torch.nn.Module, 
+    modelA: torch.nn.Module,
+    modelB: torch.nn.Module,
+    modelD: torch.nn.Module,
+    modelG: torch.nn.Module,
+    modelH: torch.nn.Module,
     dataset: DatasetSubtask1,
-    batch_size: int 
+    batch_size: int
 ) -> float:
 
     modelA.eval()
@@ -79,7 +79,7 @@ def evaluate_arousal_mae(
     valence_predictions_continuous_H = []
     arousal_predictions_continuous = []
     valence_predictions_continuous = []
-    
+
     with torch.no_grad():
         for dev_batch in dataset.getDevBatchList():
             cls_embeddingsA = dev_batch.getClsEmbeddingsA()
@@ -89,11 +89,11 @@ def evaluate_arousal_mae(
             cls_embeddingsH = dev_batch.getClsEmbeddingsH()
             user_indices = dev_batch.getUserIndices()
             is_words = dev_batch.getIsWords()
-            
+
             # class labels
             arousalLabels = (dev_batch.arousalLabelList + 1.0).to(torch.long)
             valenceLabels = (dev_batch.valenceLabelList + 2.0).to(torch.long)
-            
+
 
             # get predictions of the model
             predictionsA = modelA(cls_embeddingsA, user_indices, is_words)
@@ -124,18 +124,18 @@ def evaluate_arousal_mae(
             predictionsDValenceProb = torch.softmax(predictionsD["valence"], dim=-1)
             arousal_classes = torch.arange(3, device=predictionsDArousalProb.device).float()
             valence_classes = torch.arange(5, device=predictionsDArousalProb.device).float()
-            predictionsDArousalCont = (predictionsDArousalProb * arousal_classes).sum(dim=-1) # weighted sums 
+            predictionsDArousalCont = (predictionsDArousalProb * arousal_classes).sum(dim=-1) # weighted sums
             predictionsDValenceCont = (predictionsDValenceProb * valence_classes).sum(dim=-1)
 
             predictionsGArousal = (torch.sigmoid(predictionsG["arousal"]) > 0.5).sum(dim=1)
             predictionsGValence = (torch.sigmoid(predictionsG["valence"]) > 0.5).sum(dim=1)
-            predictionsGArousalCont = (torch.sigmoid(predictionsG["arousal"])).sum(dim=1) # sum of the probabilities 
+            predictionsGArousalCont = (torch.sigmoid(predictionsG["arousal"])).sum(dim=1) # sum of the probabilities
             predictionsGValenceCont = (torch.sigmoid(predictionsG["valence"])).sum(dim=1)
-            
+
 
             predictionsHArousal = (torch.sigmoid(predictionsH["arousal"]) > 0.5).sum(dim=1)
             predictionsHValence = (torch.sigmoid(predictionsH["valence"]) > 0.5).sum(dim=1)
-            predictionsHArousalCont = (torch.sigmoid(predictionsH["arousal"])).sum(dim=1) # sum of the probabilities 
+            predictionsHArousalCont = (torch.sigmoid(predictionsH["arousal"])).sum(dim=1) # sum of the probabilities
             predictionsHValenceCont = (torch.sigmoid(predictionsH["valence"])).sum(dim=1)
 
             arousal_predictions_A.append(predictionsAArousal.to(torch.long))
@@ -148,7 +148,7 @@ def evaluate_arousal_mae(
             valence_predictions_G.append(predictionsGValence.to(torch.long))
             arousal_predictions_H.append(predictionsHArousal.to(torch.long))
             valence_predictions_H.append(predictionsHValence.to(torch.long))
-            
+
             arousal_predictions_continuous_A.append(predictionsAArousalCont.to(torch.float32))
             valence_predictions_continuous_A.append(predictionsAValenceCont.to(torch.float32))
             arousal_predictions_continuous_B.append(predictionsBArousalCont.to(torch.float32))
@@ -230,19 +230,19 @@ def evaluate_arousal_mae(
     arousal_predictions_continuous_G = torch.cat(arousal_predictions_continuous_G, dim=0)
     valence_predictions_continuous_H = torch.cat(valence_predictions_continuous_H, dim=0)
     arousal_predictions_continuous_H = torch.cat(arousal_predictions_continuous_H, dim=0)
-    
+
     n = max(1, len(arousal_predictions) // 10)
     print(f"Valence predictions: {valence_predictions[:n]}")
     print(f"Valence labels     : {valence_labels[:n]}")
     print(f"Arousal predictions: {arousal_predictions[:n]}")
     print(f"Arousal labels     : {arousal_labels[:n]}")
-    
+
     #MAE
     valence_mae = (valence_predictions.float() - valence_labels.float()).abs().mean()
     arousal_mae = (arousal_predictions.float() - arousal_labels.float()).abs().mean()
     print(f"Dev MAE — Valence: {valence_mae:.4f}, Arousal: {arousal_mae:.4f}")
 
-    #F1: this can be finnicky 
+    #F1: this can be finnicky
     f1_sets = {
         "Composite": (arousal_predictions, valence_predictions),
         "A": (arousal_predictions_A, valence_predictions_A),
@@ -264,7 +264,7 @@ def evaluate_arousal_mae(
             target=valence_labels.long(),
             preds=v_preds.long()
         )
-    
+
         if name == "Composite":
             f1ScoreArousal = f1_arousal
             f1ScoreValence = f1_valence
@@ -294,11 +294,11 @@ def evaluate_arousal_mae(
 
     #Combined Predictions
     Combined_Predictions = (arousal_predictions.long() * 5) + valence_predictions.long()
-    Combined_Labels = (arousal_labels.long() * 5) + valence_labels.long() 
+    Combined_Labels = (arousal_labels.long() * 5) + valence_labels.long()
     CombinedF1  = F1Score(task='multiclass', num_classes=15, average='macro')(Combined_Predictions, Combined_Labels)
     print(f"Combined F1: {CombinedF1:.4f}")
-    
-    #Pearson R   
+
+    #Pearson R
     arousal_float_labels = arousal_labels.float().view(-1)
     valence_float_labels = valence_labels.float().view(-1)
 
@@ -334,7 +334,7 @@ def evaluate_arousal_mae(
         else:
             print(f"Pearson R (arousal) {name}: {p_arousal:.4f}")
             print(f"Pearson R (valence) {name}: {p_valence:.4f}")
-    
+
     #CONFUSION MATRICIES
     arousal_predictions_numpy = arousal_predictions.cpu().numpy()
     arousal_labels_numpy = arousal_labels.cpu().numpy()
@@ -390,12 +390,12 @@ def evaluate_arousal_mae(
         #R, MAE between different user IDs
         mean_preds_between = torch.tensor([preds[user_ids == u].mean() for u in unique_users])
         mean_labels_between = torch.tensor([labels[user_ids == u].mean() for u in unique_users])
-        
+
         if torch.std(mean_preds_between) == 0 or torch.std(mean_labels_between) == 0:
             r_between = torch.tensor(0.0)
         else:
-            r_between = torch.corrcoef(torch.stack([mean_preds_between, mean_labels_between]))[0,1] 
-            
+            r_between = torch.corrcoef(torch.stack([mean_preds_between, mean_labels_between]))[0,1]
+
         mae_between = (mean_preds_between - mean_labels_between).abs().mean()
 
         #R, MAE within individual user IDs
@@ -404,7 +404,7 @@ def evaluate_arousal_mae(
             else torch.corrcoef(torch.stack([preds[user_ids == u], labels[user_ids == u]]))[0,1]
             for u in unique_users
         ]))
-        
+
         mae_within = torch.mean(torch.tensor([
             (preds[user_ids == u] - labels[user_ids == u]).abs().mean()
             for u in unique_users
@@ -418,7 +418,7 @@ def evaluate_arousal_mae(
         r_within = torch.clamp(r_within, -0.999, 0.999)
         r_between = torch.clamp(r_between, -0.999, 0.999)
         return torch.tanh((torch.atanh(r_within) + torch.atanh(r_between))/2)
-        
+
     #Use Between-User A, Within-User A to get final Composite R, MAE
     r_between_a, r_within_a, mae_between_a, mae_within_a = compute_between_within(
         arousal_predictions.float(), arousal_labels.float(), user_ids, unique_users
@@ -437,19 +437,31 @@ def evaluate_arousal_mae(
     print(f"Composite Pearson R — Arousal: {composite_r_arousal:.4f}, Valence: {composite_r_valence:.4f}")
     print(f"Composite MAE — Arousal: {composite_mae_arousal:.4f}, Valence: {composite_mae_valence:.4f}")
 
-    
-    #CSV FOR SUBMISSION - Separate CSV file for each. Bundle all 3 in a ZIP for submission.
-    #Print Subtask 1 to CSV
-    csv_path = "pred_subtask1.csv" 
-    with open(csv_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        writer.writerow(["user_id", "text_id", "pred_valence", "pred_arousal"])
-        for entry, val_pred, ar_pred in zip(dataset.entryList, valence_predictions_continuous.tolist(), arousal_predictions_continuous.tolist()):
-            #Not sure what specific decimal place they want it to, if any. Can change this.
-            writer.writerow([entry.user_id, entry.text_id, round(float(val_pred), 4), round(float(ar_pred), 4)])
 
-    
-    
+    #CSV FOR SUBMISSION - Print Individual Subtasks to CSV
+    # Dictionary mapping model labels to their respective continuous predictions
+    model_csv_preds = {
+        "A": (valence_predictions_continuous_A, arousal_predictions_continuous_A),
+        "B": (valence_predictions_continuous_B, arousal_predictions_continuous_B),
+        "D": (valence_predictions_continuous_D, arousal_predictions_continuous_D),
+        "G": (valence_predictions_continuous_G, arousal_predictions_continuous_G),
+        "H": (valence_predictions_continuous_H, arousal_predictions_continuous_H),
+        "Composite": (valence_predictions_continuous, arousal_predictions_continuous)
+    }
+
+    # Loop through each and create the respective CSV
+    for model_name, (val_preds, ar_preds) in model_csv_preds.items():
+        if model_name == "Composite":
+            csv_path = "pred_subtask1.csv"
+        else:
+            csv_path = f"pred_subtask_1_model{model_name}.csv"
+            
+        with open(csv_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(["user_id", "text_id", "pred_valence", "pred_arousal"])
+            for entry, val_pred, ar_pred in zip(dataset.entryList, val_preds.tolist(), ar_preds.tolist()):
+                writer.writerow([entry.user_id, entry.text_id, round(float(val_pred), 4), round(float(ar_pred), 4)])
+
     return (valence_mae, arousal_mae, f1ScoreArousal, f1ScoreValence, AccuracyArousal, AccuracyValence, PrecisionArousal, PrecisionValence, RecallArousal, RecallValence, CombinedF1, pearson_arousal, pearson_valence)
 
 def dataset_analysis(dataset: DatasetSubtask1):
@@ -476,7 +488,7 @@ def dataset_analysis(dataset: DatasetSubtask1):
     #Seaborn plot to show distribution of arousal/valence
     arousal_axes = [-1, 0, 1]
     valence_axes = [-2, -1, 0, 1, 2]
-    
+
     heatmap = torch.zeros((3,5), dtype=int)
     arousal_map = {-1:0,0:1,1:2}
     valence_map = {-2:0,-1:1,0:2,1:3,2:4}
