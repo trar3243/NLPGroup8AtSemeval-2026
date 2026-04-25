@@ -249,10 +249,10 @@ def main(inputArguments):
     dataset.printSetDistribution()
 
     modelA = VersionAAffectClassifier(dataset.number_of_users)
-    modelB = VersionBAffectClassifier(dataset.number_of_users)
-    modelD = VersionDAffectClassifier(dataset.number_of_users)
-    modelG = VersionGAffectClassifier(dataset.number_of_users)
-    modelH = VersionHAffectClassifier(dataset.number_of_users)
+    modelB = VersionAAffectClassifier(dataset.number_of_users)
+    modelD = VersionAAffectClassifier(dataset.number_of_users)
+    modelG = VersionAAffectClassifier(dataset.number_of_users)
+    modelH = VersionAAffectClassifier(dataset.number_of_users)
 
     if(eval_mode):
         print("Working in eval mode. Evaluating presaved models.")

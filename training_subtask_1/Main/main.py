@@ -36,7 +36,7 @@ print = g_Logger.print
 USAGE = """
 main.py
 """
-
+device = torch.device("cpu")# "cuda" if torch.cuda.is_available() else "cpu")
 
 def initialize(inputArguments):
     print(f"ScriptName: {__file__}")
@@ -45,15 +45,6 @@ def initialize(inputArguments):
         raise Exception(f"Supplied mode {g_ArgParse.get('mode')} not in train,eval")
     g_ArgParse.printArguments()
 
-def getOrdinalLabel(true_class_indices, num_bins):
-    batch_size = true_class_indices.size(0)
-    K = num_bins - 1  # number of ordinal output units
-
-    thresholds = torch.arange(K, device=true_class_indices.device).unsqueeze(0)  
-    indices_expanded = true_class_indices.unsqueeze(1)                           
-
-    ordinal_matrix = (indices_expanded > thresholds).float()
-    return ordinal_matrix
 
 def trainingLoop(
     modelA,modelB,modelD,modelG,modelH,
@@ -66,21 +57,23 @@ def trainingLoop(
     dataset.setTrainBatchList(batch_size)
     train_batch_list = dataset.getTrainBatchList()
 
-    criterionA = torch.nn.SmoothL1Loss() 
-    criterionB = torch.nn.SmoothL1Loss() 
-    criterionD = torch.nn.CrossEntropyLoss()
-    criterionG = torch.nn.BCEWithLogitsLoss()
-    criterionH = torch.nn.BCEWithLogitsLoss()
+    # All models are now Model A architecture, using SmoothL1Loss
+    criterionA = torch.nn.SmoothL1Loss()
+    criterionB = torch.nn.SmoothL1Loss()
+    criterionD = torch.nn.SmoothL1Loss()
+    criterionG = torch.nn.SmoothL1Loss()
+    criterionH = torch.nn.SmoothL1Loss()
+
     number_of_batches = len(train_batch_list)
     evaluate_arousal_mae(modelA, modelB, modelD, modelG, modelH, dataset)
-    epoch_save_path = g_ArgParse.get("modelSaveRoot") + f"epoch=0/models.pt" 
+    epoch_save_path = g_ArgParse.get("modelSaveRoot") + f"epoch=0/models.pt"
     save_model_and_bins(
         modelA, modelB, modelD,modelG,modelH,
         dataset.robertaA, dataset.robertaB, dataset.robertaD, dataset.robertaG, dataset.robertaH,
         epoch_save_path
     )
     print("Beginning training loop")
-        
+
     for epoch in range(num_epochs):
         dataset.shuffle()
         train_losses = []
@@ -103,34 +96,34 @@ def trainingLoop(
 
             batch = train_batch_list[j]
 
-            # CLS embeddings
-            cls_embeddingsA = batch.getClsEmbeddingsA()
-            cls_embeddingsB = batch.getClsEmbeddingsB()
-            cls_embeddingsD = batch.getClsEmbeddingsD()
-            cls_embeddingsG = batch.getClsEmbeddingsG()
-            cls_embeddingsH = batch.getClsEmbeddingsH()
-            user_indices = batch.getUserIndices()
-            is_words = batch.getIsWords()
+            # CLS embeddings - Move to device
+            cls_embeddingsA = batch.getClsEmbeddingsA().to(device)
+            cls_embeddingsB = batch.getClsEmbeddingsB().to(device)
+            cls_embeddingsD = batch.getClsEmbeddingsD().to(device)
+            cls_embeddingsG = batch.getClsEmbeddingsG().to(device)
+            cls_embeddingsH = batch.getClsEmbeddingsH().to(device)
 
-            # labels
-            arousalLabels = batch.arousalLabelList
-            valenceLabels = batch.valenceLabelList
-            
+            user_indices = batch.getUserIndices().to(device)
+            is_words = batch.getIsWords().to(device)
+
+            # labels - Move to device
+            arousalLabels = batch.arousalLabelList.to(device)
+            valenceLabels = batch.valenceLabelList.to(device)
+
+
+            # Model A label preparation
             arousalLabelsA = (arousalLabels + 1)/2
             valenceLabelsA = (valenceLabels + 2)/4
-            
-            arousalLabelsB = arousalLabels
-            valenceLabelsB = valenceLabels
-            
-            arousalLabelsD = (arousalLabels + 1).to(torch.long)
-            valenceLabelsD = (valenceLabels + 2).to(torch.long)
-            
-            arousalLabelsG = getOrdinalLabel(arousalLabelsD, 3)
-            valenceLabelsG = getOrdinalLabel(valenceLabelsD, 5)
 
-            # Version H uses the same ordinal labels as G
-            arousalLabelsH = arousalLabelsG
-            valenceLabelsH = valenceLabelsG
+            # All models now use Model A's label logic
+            arousalLabelsB = arousalLabelsA
+            valenceLabelsB = valenceLabelsA
+            arousalLabelsD = arousalLabelsA
+            valenceLabelsD = valenceLabelsA
+            arousalLabelsG = arousalLabelsA
+            valenceLabelsG = valenceLabelsA
+            arousalLabelsH = arousalLabelsA
+            valenceLabelsH = valenceLabelsA
 
             optimizerA.zero_grad()
             optimizerB.zero_grad()
@@ -138,7 +131,7 @@ def trainingLoop(
             optimizerG.zero_grad()
             optimizerH.zero_grad()
 
-            # model predictions (removed lexicon)
+            # model predictions
             predictionsA = modelA(cls_embeddingsA, user_indices, is_words)
             predictionsB = modelB(cls_embeddingsB, user_indices, is_words)
             predictionsD = modelD(cls_embeddingsD, user_indices, is_words)
@@ -161,14 +154,11 @@ def trainingLoop(
             lossD = valence_loss_D + arousal_loss_D
             lossD.backward()
 
-            # Version G: ordinal BCE-with-logits
             valence_loss_G = criterionG(predictionsG["valence"], valenceLabelsG)
             arousal_loss_G = criterionG(predictionsG["arousal"], arousalLabelsG)
             lossG = valence_loss_G + arousal_loss_G
             lossG.backward()
 
-
-            # Version H: dual ordinal
             valence_loss_H = criterionH(predictionsH["valence"], valenceLabelsH)
             arousal_loss_H = criterionH(predictionsH["arousal"], arousalLabelsH)
             lossH = valence_loss_H + arousal_loss_H
@@ -197,10 +187,10 @@ def trainingLoop(
 
         avg_train_loss = sum(train_losses) / max(len(train_losses), 1)
         print(f"Epoch {epoch+1}/{num_epochs} average train loss: {avg_train_loss:.4f}")
-        
+
         evaluate_arousal_mae(modelA, modelB, modelD, modelG, modelH, dataset)
-        
-        epoch_save_path = g_ArgParse.get("modelSaveRoot") + f"epoch={epoch+1}/models.pt" 
+
+        epoch_save_path = g_ArgParse.get("modelSaveRoot") + f"epoch={epoch+1}/models.pt"
         save_model_and_bins(
             modelA, modelB, modelD,modelG,modelH,
             dataset.robertaA, dataset.robertaB, dataset.robertaD, dataset.robertaG, dataset.robertaH,
@@ -209,11 +199,11 @@ def trainingLoop(
 
 
 def evaluate_arousal_mae(
-    modelA: torch.nn.Module, 
-    modelB: torch.nn.Module, 
-    modelD: torch.nn.Module, 
-    modelG: torch.nn.Module, 
-    modelH: torch.nn.Module, 
+    modelA: torch.nn.Module,
+    modelB: torch.nn.Module,
+    modelD: torch.nn.Module,
+    modelG: torch.nn.Module,
+    modelH: torch.nn.Module,
     dataset: Dataset
 ) -> float:
 
@@ -257,21 +247,19 @@ def evaluate_arousal_mae(
     valence_predictions_continuous_H = []
     arousal_predictions_continuous = []
     valence_predictions_continuous = []
-    
+
     with torch.no_grad():
         for dev_batch in dataset.getDevBatchList():
-            cls_embeddingsA = dev_batch.getClsEmbeddingsA()
-            cls_embeddingsB = dev_batch.getClsEmbeddingsB()
-            cls_embeddingsD = dev_batch.getClsEmbeddingsD()
-            cls_embeddingsG = dev_batch.getClsEmbeddingsG()
-            cls_embeddingsH = dev_batch.getClsEmbeddingsH()
-            user_indices = dev_batch.getUserIndices()
-            is_words = dev_batch.getIsWords()
-            
-            # class labels
-            arousalLabels = (dev_batch.arousalLabelList + 1.0).to(torch.long)
-            valenceLabels = (dev_batch.valenceLabelList + 2.0).to(torch.long)
-            
+            # Move all embeddings to the GPU
+            cls_embeddingsA = dev_batch.getClsEmbeddingsA().to(device)
+            cls_embeddingsB = dev_batch.getClsEmbeddingsB().to(device)
+            cls_embeddingsD = dev_batch.getClsEmbeddingsD().to(device)
+            cls_embeddingsG = dev_batch.getClsEmbeddingsG().to(device)
+            cls_embeddingsH = dev_batch.getClsEmbeddingsH().to(device)
+
+            # Move indices and flags to the GPU
+            user_indices = dev_batch.getUserIndices().to(device)
+            is_words = dev_batch.getIsWords().to(device)
 
             # get predictions of the model
             predictionsA = modelA(cls_embeddingsA, user_indices, is_words)
@@ -280,41 +268,31 @@ def evaluate_arousal_mae(
             predictionsG = modelG(cls_embeddingsG, user_indices, is_words)
             predictionsH = modelH(cls_embeddingsH, user_indices, is_words)
 
-            predictionsAArousal = torch.round(predictionsA["arousal"] * 2)
-            predictionsAValence = torch.round(predictionsA["valence"] * 4)
-            predictionsAArousalCont = predictionsA["arousal"] * 2
-            predictionsAValenceCont = predictionsA["valence"] * 4
+            # All models now use Version A's continuous decoding AND move back to CPU
+            predictionsAArousal = torch.round(predictionsA["arousal"] * 2).cpu()
+            predictionsAValence = torch.round(predictionsA["valence"] * 4).cpu()
+            predictionsAArousalCont = (predictionsA["arousal"] * 2).cpu()
+            predictionsAValenceCont = (predictionsA["valence"] * 4).cpu()
 
-            predictionsBArousal = torch.round(
-                torch.clamp(predictionsB["arousal"] + 1,
-                min=0, max=2)
-            )
-            predictionsBValence = torch.round(
-                torch.clamp(predictionsB["valence"] + 2,
-                min=0, max=4)
-            )
-            predictionsBArousalCont = torch.clamp(predictionsB["arousal"] + 1,min=0.0, max=2.0)
-            predictionsBValenceCont = torch.clamp(predictionsB["valence"] + 2,min=0.0, max=4.0)
+            predictionsBArousal = torch.round(predictionsB["arousal"] * 2).cpu()
+            predictionsBValence = torch.round(predictionsB["valence"] * 4).cpu()
+            predictionsBArousalCont = (predictionsB["arousal"] * 2).cpu()
+            predictionsBValenceCont = (predictionsB["valence"] * 4).cpu()
 
-            predictionsDArousal = predictionsD["arousal"].argmax(dim=-1)
-            predictionsDValence = predictionsD["valence"].argmax(dim=-1)
-            predictionsDArousalProb = torch.softmax(predictionsD["arousal"], dim=-1)
-            predictionsDValenceProb = torch.softmax(predictionsD["valence"], dim=-1)
-            arousal_classes = torch.arange(3, device=predictionsDArousalProb.device).float()
-            valence_classes = torch.arange(5, device=predictionsDArousalProb.device).float()
-            predictionsDArousalCont = (predictionsDArousalProb * arousal_classes).sum(dim=-1) # weighted sums 
-            predictionsDValenceCont = (predictionsDValenceProb * valence_classes).sum(dim=-1)
+            predictionsDArousal = torch.round(predictionsD["arousal"] * 2).cpu()
+            predictionsDValence = torch.round(predictionsD["valence"] * 4).cpu()
+            predictionsDArousalCont = (predictionsD["arousal"] * 2).cpu()
+            predictionsDValenceCont = (predictionsD["valence"] * 4).cpu()
 
-            predictionsGArousal = (torch.sigmoid(predictionsG["arousal"]) > 0.5).sum(dim=1)
-            predictionsGValence = (torch.sigmoid(predictionsG["valence"]) > 0.5).sum(dim=1)
-            predictionsGArousalCont = (torch.sigmoid(predictionsG["arousal"])).sum(dim=1) # sum of the probabilities 
-            predictionsGValenceCont = (torch.sigmoid(predictionsG["valence"])).sum(dim=1)
-            
+            predictionsGArousal = torch.round(predictionsG["arousal"] * 2).cpu()
+            predictionsGValence = torch.round(predictionsG["valence"] * 4).cpu()
+            predictionsGArousalCont = (predictionsG["arousal"] * 2).cpu()
+            predictionsGValenceCont = (predictionsG["valence"] * 4).cpu()
 
-            predictionsHArousal = (torch.sigmoid(predictionsH["arousal"]) > 0.5).sum(dim=1)
-            predictionsHValence = (torch.sigmoid(predictionsH["valence"]) > 0.5).sum(dim=1)
-            predictionsHArousalCont = (torch.sigmoid(predictionsH["arousal"])).sum(dim=1) # sum of the probabilities 
-            predictionsHValenceCont = (torch.sigmoid(predictionsH["valence"])).sum(dim=1)
+            predictionsHArousal = torch.round(predictionsH["arousal"] * 2).cpu()
+            predictionsHValence = torch.round(predictionsH["valence"] * 4).cpu()
+            predictionsHArousalCont = (predictionsH["arousal"] * 2).cpu()
+            predictionsHValenceCont = (predictionsH["valence"] * 4).cpu()
 
             arousal_predictions_A.append(predictionsAArousal.to(torch.long))
             valence_predictions_A.append(predictionsAValence.to(torch.long))
@@ -326,7 +304,7 @@ def evaluate_arousal_mae(
             valence_predictions_G.append(predictionsGValence.to(torch.long))
             arousal_predictions_H.append(predictionsHArousal.to(torch.long))
             valence_predictions_H.append(predictionsHValence.to(torch.long))
-            
+
             arousal_predictions_continuous_A.append(predictionsAArousalCont.to(torch.float32))
             valence_predictions_continuous_A.append(predictionsAValenceCont.to(torch.float32))
             arousal_predictions_continuous_B.append(predictionsBArousalCont.to(torch.float32))
@@ -377,8 +355,9 @@ def evaluate_arousal_mae(
             arousal_predictions_continuous.append(arousal_predicted_cont)
             valence_predictions_continuous.append(valence_predicted_cont)
 
-            valence_labels.append((dev_batch.valenceLabelList + 2.0).to(torch.long))
-            arousal_labels.append((dev_batch.arousalLabelList + 1.0).to(torch.long))
+            # Move true labels back to CPU for evaluation metrics
+            valence_labels.append((dev_batch.valenceLabelList + 2.0).to(torch.long).cpu())
+            arousal_labels.append((dev_batch.arousalLabelList + 1.0).to(torch.long).cpu())
 
 
     arousal_predictions = torch.cat(arousal_predictions, dim=0)
@@ -408,7 +387,7 @@ def evaluate_arousal_mae(
     arousal_predictions_continuous_G = torch.cat(arousal_predictions_continuous_G, dim=0)
     valence_predictions_continuous_H = torch.cat(valence_predictions_continuous_H, dim=0)
     arousal_predictions_continuous_H = torch.cat(arousal_predictions_continuous_H, dim=0)
-    
+
     n = max(1, len(arousal_predictions) // 10)
     print(f"Valence predictions: {valence_predictions[:n]}")
     print(f"Valence labels     : {valence_labels[:n]}")
@@ -479,59 +458,59 @@ def evaluate_arousal_mae(
     print(f"Dev Recall (valence): {RecallValence:.4f}")
 
     Combined_Predictions = (arousal_predictions.long() * 5) + valence_predictions.long()
-    Combined_Labels = (arousal_labels.long() * 5) + valence_labels.long() 
+    Combined_Labels = (arousal_labels.long() * 5) + valence_labels.long()
     CombinedF1  = F1Score(task='multiclass', num_classes=15, average='macro')(Combined_Predictions, Combined_Labels)
     print(f"Combined F1: {CombinedF1:.4f}")
 
     #Pearson R
     arousal_float_labels = arousal_labels.float().view(-1)
     valence_float_labels = valence_labels.float().view(-1)
-    
+
     arousal_float_predictions = arousal_predictions_continuous.float().view(-1)
     valence_float_predictions = valence_predictions_continuous.float().view(-1)
     pearson_arousal = torch.corrcoef(torch.stack([arousal_float_predictions,arousal_float_labels]))[0,1]
     pearson_valence = torch.corrcoef(torch.stack([valence_float_predictions,valence_float_labels]))[0,1]
     print(f"Pearson R (arousal): {pearson_arousal:.4f}")
     print(f"Pearson R (valence): {pearson_valence:.4f}")
-    
+
     arousal_float_predictions = arousal_predictions_continuous_A.float().view(-1)
     valence_float_predictions = valence_predictions_continuous_A.float().view(-1)
     pearson_arousal = torch.corrcoef(torch.stack([arousal_float_predictions,arousal_float_labels]))[0,1]
     pearson_valence = torch.corrcoef(torch.stack([valence_float_predictions,valence_float_labels]))[0,1]
     print(f"Pearson R (arousal) A: {pearson_arousal:.4f}")
     print(f"Pearson R (valence) A: {pearson_valence:.4f}")
-    
-    
+
+
     arousal_float_predictions = arousal_predictions_continuous_B.float().view(-1)
     valence_float_predictions = valence_predictions_continuous_B.float().view(-1)
     pearson_arousal = torch.corrcoef(torch.stack([arousal_float_predictions,arousal_float_labels]))[0,1]
     pearson_valence = torch.corrcoef(torch.stack([valence_float_predictions,valence_float_labels]))[0,1]
     print(f"Pearson R (arousal) B: {pearson_arousal:.4f}")
     print(f"Pearson R (valence) B: {pearson_valence:.4f}")
-    
-    
+
+
     arousal_float_predictions = arousal_predictions_continuous_D.float().view(-1)
     valence_float_predictions = valence_predictions_continuous_D.float().view(-1)
     pearson_arousal = torch.corrcoef(torch.stack([arousal_float_predictions,arousal_float_labels]))[0,1]
     pearson_valence = torch.corrcoef(torch.stack([valence_float_predictions,valence_float_labels]))[0,1]
     print(f"Pearson R (arousal) D: {pearson_arousal:.4f}")
     print(f"Pearson R (valence) D: {pearson_valence:.4f}")
-    
-    
+
+
     arousal_float_predictions = arousal_predictions_continuous_G.float().view(-1)
     valence_float_predictions = valence_predictions_continuous_G.float().view(-1)
     pearson_arousal = torch.corrcoef(torch.stack([arousal_float_predictions,arousal_float_labels]))[0,1]
     pearson_valence = torch.corrcoef(torch.stack([valence_float_predictions,valence_float_labels]))[0,1]
     print(f"Pearson R (arousal) G: {pearson_arousal:.4f}")
     print(f"Pearson R (valence) G: {pearson_valence:.4f}")
-    
+
     arousal_float_predictions = arousal_predictions_continuous_H.float().view(-1)
     valence_float_predictions = valence_predictions_continuous_H.float().view(-1)
     pearson_arousal = torch.corrcoef(torch.stack([arousal_float_predictions,arousal_float_labels]))[0,1]
     pearson_valence = torch.corrcoef(torch.stack([valence_float_predictions,valence_float_labels]))[0,1]
     print(f"Pearson R (arousal) H: {pearson_arousal:.4f}")
     print(f"Pearson R (valence) H: {pearson_valence:.4f}")
-    
+
     #CONFUSION MATRICIES
     arousal_predictions_numpy = arousal_predictions.cpu().numpy()
     arousal_labels_numpy = arousal_labels.cpu().numpy()
@@ -544,7 +523,7 @@ def evaluate_arousal_mae(
     #SEABORN CONFUSION MATRIX PLOTS
     arousal_axes = [-1, 0, 1]
     valence_axes = [-2, -1, 0, 1, 2]
-    
+
     plt.figure(figsize=(6,5))
     sns.heatmap(arousal_confusion, annot=True, fmt="d", cmap="Blues", xticklabels=arousal_axes, yticklabels=arousal_axes)
     plt.title("Composite - Arousal Confusion Matrix")
@@ -637,7 +616,7 @@ def evaluate_arousal_mae(
     plt.xlabel("Predicted")
     plt.ylabel("True")
     # plt.show()
-    
+
     plt.figure(figsize=(6,5))
     sns.heatmap(arousal_confusion_H, annot=True, fmt="d", cmap="Blues", xticklabels=arousal_axes, yticklabels=arousal_axes)
     plt.title("MODEL H - Arousal Confusion Matrix")
@@ -653,7 +632,7 @@ def evaluate_arousal_mae(
     # plt.show()
 
 
-    
+
     return (valence_mae, arousal_mae, f1ScoreArousal, f1ScoreValence, AccuracyArousal, AccuracyValence, PrecisionArousal, PrecisionValence, RecallArousal, RecallValence, CombinedF1, pearson_arousal, pearson_valence)
 
 def dataset_analysis(dataset: Dataset):
@@ -680,7 +659,7 @@ def dataset_analysis(dataset: Dataset):
     #Seaborn plot to show distribution of arousal/valence
     arousal_axes = [-1, 0, 1]
     valence_axes = [-2, -1, 0, 1, 2]
-    
+
     heatmap = torch.zeros((3,5), dtype=int)
     arousal_map = {-1:0,0:1,1:2}
     valence_map = {-2:0,-1:1,0:2,1:3,2:4}
@@ -696,7 +675,7 @@ def dataset_analysis(dataset: Dataset):
     plt.show()
 
 def save_model_and_bins(
-        modelA, modelB, modelD, modelG, modelH, 
+        modelA, modelB, modelD, modelG, modelH,
         robertaA, robertaB, robertaD, robertaG, robertaH,
         path
     ):
@@ -719,8 +698,10 @@ def save_model_and_bins(
 
 def main(inputArguments):
     initialize(inputArguments)
+    print(f"Using device: {device}")
+
     eval_mode = (g_ArgParse.get("mode") == "eval")
-    dataPath = g_ArgParse.get("dataPath") 
+    dataPath = g_ArgParse.get("dataPath")
     robertaA = Roberta()
     robertaB = Roberta()
     robertaD = Roberta()
@@ -728,21 +709,35 @@ def main(inputArguments):
     robertaH = Roberta()
 
     dataset = Dataset(
-        dataPath, 
+        dataPath,
         robertaA, robertaB, robertaD, robertaG, robertaH,
         eval_mode=eval_mode, devSetPath=g_ArgParse.get("devSetPath"), trainSetPath=g_ArgParse.get("trainSetPath")
     )
     dataset.printSetDistribution()
 
-    modelA = VersionAAffectClassifier(dataset.number_of_users)
-    modelB = VersionBAffectClassifier(dataset.number_of_users)
-    modelD = VersionDAffectClassifier(dataset.number_of_users)
-    modelG = VersionGAffectClassifier(dataset.number_of_users)
-    modelH = VersionHAffectClassifier(dataset.number_of_users)
+    # Change all models to use Version A Architecture
+    # modelA = VersionAAffectClassifier(dataset.number_of_users)
+    # modelB = VersionAAffectClassifier(dataset.number_of_users)
+    # modelD = VersionAAffectClassifier(dataset.number_of_users)
+    # modelG = VersionAAffectClassifier(dataset.number_of_users)
+    # modelH = VersionAAffectClassifier(dataset.number_of_users)
+
+    modelA = VersionAAffectClassifier(dataset.number_of_users).to(device)
+    modelB = VersionAAffectClassifier(dataset.number_of_users).to(device)
+    modelD = VersionAAffectClassifier(dataset.number_of_users).to(device)
+    modelG = VersionAAffectClassifier(dataset.number_of_users).to(device)
+    modelH = VersionAAffectClassifier(dataset.number_of_users).to(device)
+
+    robertaA.getModel().to(device)
+    robertaB.getModel().to(device)
+    robertaD.getModel().to(device)
+    robertaG.getModel().to(device)
+    robertaH.getModel().to(device)
 
     if(eval_mode):
         print("Working in eval mode. Evaluating presaved models.")
-        checkpoint = torch.load(g_ArgParse.get("modelSaveSpecific"), map_location="cpu")
+        # Replaced map_location="cpu" with map_location=device
+        checkpoint = torch.load(g_ArgParse.get("modelSaveSpecific"), map_location=device)
         modelA.load_state_dict(checkpoint["modelA"])
         modelB.load_state_dict(checkpoint["modelB"])
         modelD.load_state_dict(checkpoint["modelD"])
@@ -779,18 +774,18 @@ def main(inputArguments):
 
         optimizerH = torch.optim.AdamW([
             {"params": modelH.parameters(), "lr": learning_rate},
-            {"params": robertaH.getParameters(), "lr": 2e-5},  # separate encoder for H
+            {"params": robertaH.getParameters(), "lr": 2e-5},
         ])
-    
+
         #$ dataset.writeOutDevSet()
         # dataset.writeOutTrainSet()
 
         trainingLoop(
             modelA, modelB, modelD, modelG, modelH,
-            optimizerA, optimizerB, optimizerD, optimizerG, optimizerH, 
+            optimizerA, optimizerB, optimizerD, optimizerG, optimizerH,
             dataset
         )
-    
+
 
 
 if __name__ == "__main__":

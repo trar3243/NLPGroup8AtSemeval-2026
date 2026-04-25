@@ -14,7 +14,7 @@ public data members:
     cls_embedding
     text 
 """
-class Roberta:
+"""class Roberta:
     output_dimension_size = 768 # static data member  
     def __init__(self):
         self.__tokenizer = None 
@@ -50,6 +50,53 @@ class Roberta:
         outputs = self.__model(**self.tokens)
         self.cls_embedding = outputs.last_hidden_state[:, 0, :] # last hidden state 
     def getClsEmbedding(self):
-        return self.cls_embedding
+        return self.cls_embedding"""
 
+class Roberta:
+    output_dimension_size = 768 # static data member
+    
+    def __init__(self):
+        self.__tokenizer = None
+        self.__model = None
+        self.text = None
+        self.tokens = None
+        self.cls_embedding = None
+        self.__init_model()
         
+    def __init_model(self):
+        model_name = "roberta-base"
+        self.__tokenizer = RobertaTokenizer.from_pretrained(model_name)
+        self.__model = RobertaModel.from_pretrained(model_name)
+        
+    def getTokenizer(self):
+        return self.__tokenizer
+        
+    def getModel(self):
+        return self.__model
+        
+    def getParameters(self):
+        return self.__model.parameters()
+
+    def setTextList(self, text): # text is str list
+        self.text = text
+        self.__tokenizeText()
+        self.__updateClsEmbedding()
+        
+    def getText(self):
+        return self.text
+        
+    def __tokenizeText(self):
+        self.tokens = self.__tokenizer(self.text, return_tensors="pt", padding=True, truncation=True) 
+        
+        # --- NEW CODE: Move tokens to the model's device ---
+        device = next(self.__model.parameters()).device
+        self.tokens = {key: val.to(device) for key, val in self.tokens.items()}
+
+    def __updateClsEmbedding(self):
+        if(self.tokens == None):
+            raise Exception(f"Fatal error: attempt to update cls embedding without self.tokens set")
+        outputs = self.__model(**self.tokens)
+        self.cls_embedding = outputs.last_hidden_state[:, 0, :] # last hidden state
+        
+    def getClsEmbedding(self):
+        return self.cls_embedding

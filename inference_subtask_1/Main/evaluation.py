@@ -107,36 +107,31 @@ def evaluate_arousal_mae(
             predictionsAArousalCont = predictionsA["arousal"] * 2
             predictionsAValenceCont = predictionsA["valence"] * 4
 
-            predictionsBArousal = torch.round(
-                torch.clamp(predictionsB["arousal"] + 1,
-                min=0, max=2)
-            )
-            predictionsBValence = torch.round(
-                torch.clamp(predictionsB["valence"] + 2,
-                min=0, max=4)
-            )
-            predictionsBArousalCont = torch.clamp(predictionsB["arousal"] + 1,min=0.0, max=2.0)
-            predictionsBValenceCont = torch.clamp(predictionsB["valence"] + 2,min=0.0, max=4.0)
 
-            predictionsDArousal = predictionsD["arousal"].argmax(dim=-1)
-            predictionsDValence = predictionsD["valence"].argmax(dim=-1)
-            predictionsDArousalProb = torch.softmax(predictionsD["arousal"], dim=-1)
-            predictionsDValenceProb = torch.softmax(predictionsD["valence"], dim=-1)
-            arousal_classes = torch.arange(3, device=predictionsDArousalProb.device).float()
-            valence_classes = torch.arange(5, device=predictionsDArousalProb.device).float()
-            predictionsDArousalCont = (predictionsDArousalProb * arousal_classes).sum(dim=-1) # weighted sums 
-            predictionsDValenceCont = (predictionsDValenceProb * valence_classes).sum(dim=-1)
 
-            predictionsGArousal = (torch.sigmoid(predictionsG["arousal"]) > 0.5).sum(dim=1)
-            predictionsGValence = (torch.sigmoid(predictionsG["valence"]) > 0.5).sum(dim=1)
-            predictionsGArousalCont = (torch.sigmoid(predictionsG["arousal"])).sum(dim=1) # sum of the probabilities 
-            predictionsGValenceCont = (torch.sigmoid(predictionsG["valence"])).sum(dim=1)
-            
+            predictionsBArousal = torch.round(predictionsB["arousal"] * 2)
+            predictionsBValence = torch.round(predictionsB["valence"] * 4)
+            predictionsBArousalCont = predictionsB["arousal"] * 2
+            predictionsBValenceCont = predictionsB["valence"] * 4
 
-            predictionsHArousal = (torch.sigmoid(predictionsH["arousal"]) > 0.5).sum(dim=1)
-            predictionsHValence = (torch.sigmoid(predictionsH["valence"]) > 0.5).sum(dim=1)
-            predictionsHArousalCont = (torch.sigmoid(predictionsH["arousal"])).sum(dim=1) # sum of the probabilities 
-            predictionsHValenceCont = (torch.sigmoid(predictionsH["valence"])).sum(dim=1)
+            predictionsDArousal = torch.round(predictionsD["arousal"] * 2)
+            predictionsDValence = torch.round(predictionsD["valence"] * 4)
+            predictionsDArousalCont = predictionsD["arousal"] * 2
+            predictionsDValenceCont = predictionsD["valence"] * 4
+
+            predictionsGArousal = torch.round(predictionsG["arousal"] * 2)
+            predictionsGValence = torch.round(predictionsG["valence"] * 4)
+            predictionsGArousalCont = predictionsG["arousal"] * 2
+            predictionsGValenceCont = predictionsG["valence"] * 4
+
+    
+            predictionsHArousal = torch.round(predictionsH["arousal"] * 2)
+            predictionsHValence = torch.round(predictionsH["valence"] * 4)
+            predictionsHArousalCont = predictionsH["arousal"] * 2
+            predictionsHValenceCont = predictionsH["valence"] * 4
+
+
+
 
             arousal_predictions_A.append(predictionsAArousal.to(torch.long))
             valence_predictions_A.append(predictionsAValence.to(torch.long))
