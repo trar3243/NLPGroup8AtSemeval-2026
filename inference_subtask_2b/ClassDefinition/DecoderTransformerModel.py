@@ -129,11 +129,11 @@ class DispositionalAffectDecoder(nn.Module):
         self.pos_encoding = nn.Parameter(torch.randn(1, 512, self.transformer_dim) * 0.02)
 
         # Gating mechanism
-        self.gate_layer = nn.Sequential(
-            nn.Linear(score_dim, text_dim),
-            nn.LayerNorm(text_dim),
-            nn.Sigmoid()
-        )
+        # self.gate_layer = nn.Sequential(
+        #     nn.Linear(score_dim, text_dim),
+        #     nn.LayerNorm(text_dim),
+        #     nn.Sigmoid()
+        # )
 
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=self.transformer_dim,
@@ -160,7 +160,7 @@ class DispositionalAffectDecoder(nn.Module):
         x_is_words = self.is_words_projection(is_words)
         
         # Contextualize text with scores with gating
-        x_text = text_embeddings * self.gate_layer(prev_scores)
+        x_text = text_embeddings #  * self.gate_layer(prev_scores)
 
         # Integration and Positional Encoding
         x = torch.cat([x_score, x_is_words, x_text], dim=-1)

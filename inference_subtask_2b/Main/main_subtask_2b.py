@@ -24,9 +24,9 @@ optional_arguments = {
     "batchSize": 4,
     "learningRate": 1e-4,
     "modelSaveRoot": f"{SEMROOT}/Artifacts/subtask_2b/",
-    "modelSaveSpecific": f"{SEMROOT}/Artifacts/subtask_2b/epoch=4_saved/models.pt",
+    "modelSaveSpecific": f"{SEMROOT}/Artifacts/subtask_2b/epoch=4/models.pt",
     "devSetPath": f"{SEMROOT}/Data/TEST/subtask2b_forecasting_user_marker.csv",
-    "trainSetPath": f"{SEMROOT}/Data/trainset_subtask_2b.csv",
+    "trainSetPath": f"{SEMROOT}/Data/TRAIN_RELEASE_3SEP2025/train_subtask2b.csv",
     "mode": "eval"
 }
 g_Logger = Logger(__name__)

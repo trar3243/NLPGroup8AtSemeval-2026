@@ -20,7 +20,7 @@ from ClassDefinition.DecoderTransformerModel import DispositionalAffectDecoder
 required_arguments = []
 optional_arguments = {
     "dataPath": f"{SEMROOT}/Data/TRAIN_RELEASE_3SEP2025/train_subtask2b.csv",
-    "numEpochs": 10,
+    "numEpochs": 4,
     "batchSize": 4,
     "learningRate": 1e-4,
     "modelSaveRoot": f"{SEMROOT}/Artifacts/subtask_2b/",
